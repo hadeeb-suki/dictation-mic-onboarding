@@ -14,17 +14,17 @@
   "dependencies": {
     "@rescript/react": "^0.15.0",
     "@rescript/runtime": "^12.3.1",
-    "preact": "11.0.0-rc.2",
-    "wouter-preact": "^3.11.1"
+    "preact": "11.0.2",
+    "wouter-preact": "^3.13.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
-    "@types/node": "^24.19.0",
-    "@vitejs/plugin-react": "^6.1.1",
-    "daisyui": "^5.7.46",
-    "oxc-transform-react": "^0.149.0",
+    "@types/node": "^24.19.2",
+    "@vitejs/plugin-react": "^6.1.2",
+    "daisyui": "^5.7.50",
+    "oxc-transform-react": "^0.152.0",
     "rescript": "^12.3.1",
-    "vite": "^8.3.1"
+    "vite": "^8.3.5"
   },
-  "packageManager": "pnpm@12.8.1"
+  "packageManager": "pnpm@12.15.0"
 }
