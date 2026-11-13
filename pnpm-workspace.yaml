@@ -1,2 +1,10 @@
 allowBuilds:
-  '@swc/core': true
+  "@swc/core": true
+minimumReleaseAgeExclude:
+  - "@solidjs/vite-plugin@3.0.1"
+  - eslint-plugin-solid@0.20.0
+permissions:
+  "@solidjs/web":
+    skills: true
+  solid-js:
+    skills: true
