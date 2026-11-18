@@ -2,12 +2,7 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import { MicLayoutPreview } from "../components/MicLayoutPreview.tsx";
 import { supportedHidDevices, type DeviceInfo } from "../domain/Config.ts";
 import { bufferToHex, deviceIdHex } from "../domain/Hid.ts";
-import {
-  getWithoutBadgeButtons,
-  isNumberPressed,
-  pressedNumbers,
-  readButtonValue,
-} from "../domain/HidDecode.ts";
+import { getWithoutBadgeButtons, isNumberPressed, pressedNumbers } from "../domain/HidDecode.ts";
 
 type Connection = {
   device: HIDDevice;
@@ -32,19 +27,25 @@ type LogEntry = {
 
 const maxLogEntries = 200;
 
-const deviceFilters: HIDDeviceFilter[] = supportedHidDevices.map((device) => ({
-  vendorId: device.vendorId,
-  productId: device.productId,
-  usagePage: device.usagePage,
-}));
+const deviceFilters: HIDDeviceFilter[] = supportedHidDevices.map((device) => {
+  const filter: HIDDeviceFilter = {
+    vendorId: device.vendorId,
+    productId: device.productId,
+  };
+  if (device.usagePage !== undefined) {
+    filter.usagePage = device.usagePage;
+  }
+  return filter;
+});
 
 function matchConfig(device: HIDDevice): DeviceInfo | undefined {
-  return supportedHidDevices.find(
-    (config) =>
-      config.vendorId === device.vendorId &&
-      config.productId === device.productId &&
-      device.collections.some((collection) => collection.usagePage === config.usagePage),
-  );
+  return supportedHidDevices.find((config) => {
+    if (config.vendorId !== device.vendorId || config.productId !== device.productId) {
+      return false;
+    }
+    if (config.usagePage === undefined) return true;
+    return device.collections.some((collection) => collection.usagePage === config.usagePage);
+  });
 }
 
 function toHex(value: number): string {
@@ -153,8 +154,8 @@ function Inner() {
       device.addEventListener(
         "inputreport",
         (event) => {
-          const buttonValue = readButtonValue(event.data, layout, config.bufferIndex);
-          if (buttonValue === undefined) return;
+          const buttonValue = config.getInputBitmask(event.data);
+          if (buttonValue === null) return;
 
           const currentPressed = pressedNumbers(layout, buttonValue);
           const hex = bufferToHex(new Uint8Array(event.data.buffer));
@@ -271,8 +272,13 @@ function Inner() {
                   <span>Device id: {conn().deviceId}</span>
                   <span>Vendor: {toHex(conn().config.vendorId)}</span>
                   <span>Product: {toHex(conn().config.productId)}</span>
-                  <span>Usage page: {toHex(conn().config.usagePage)}</span>
-                  <span>Buffer index: {conn().config.bufferIndex}</span>
+                  <span>
+                    Usage page:{" "}
+                    {(() => {
+                      const page = conn().config.usagePage;
+                      return page !== undefined ? toHex(page) : "any";
+                    })()}
+                  </span>
                 </div>
                 <MicLayoutPreview layout={conn().config.layout} pressedNumbers={pressed()} />
               </>

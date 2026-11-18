@@ -1,3 +1,4 @@
+import olympusRecmicDr1200Artwork from "./images/olympus-recmic-dr-1200.png";
 import philipsSpeechmikeArtwork from "./images/philips-speechmike.svg";
 import philipsSpeechoneArtwork from "./images/philips-speechone.png";
 import powermic3Artwork from "./images/powermic-3.png";
@@ -43,24 +44,32 @@ export type DeviceInfo = {
   deviceName: string;
   vendorId: number;
   productId: number;
-  usagePage: number;
-  /*
-   * Button byte index and value for custom record button handling.
-   *
-   * For Nuance PowerMic 3:
-   * - bufferIndex: 1 (2nd byte)
-   * - recordButton: 0x04
-   *
-   * For Philips SpeechMike:
-   * - bufferIndex: 8 (9th byte)
-   * - recordButton: 0x01
+  /** HID usage page to match. Omit to match vendorId/productId only. */
+  usagePage?: number;
+  /**
+   * Decode pressed-button bits from a HID input report.
+   * Return `null` to ignore the report (e.g. non-button SpeechMike commands).
    */
-  bufferIndex: number;
-  recordButton: number;
-  nextFieldButton: number;
-  previousFieldButton: number;
+  getInputBitmask: (data: DataView) => number | null;
   layout: Layout;
 };
+
+/**
+ * SpeechMike-family button bitmask (SpeechMike 3, PowerMic 4) from a HID input report.
+ *
+ * Only command byte `0x80` is a button event. Other commands (e.g. motion
+ * `0x9e` when the device is lifted) must not be treated as button presses,
+ * or they can look like Record and start dictation (DIGI-9716).
+ */
+function getSpeechMikeFamilyInputBitmask(data: DataView): number | null {
+  const BUTTON_PRESS_EVENT_COMMAND = 0x80;
+  const isButtonPressEvent = data.getUint8(0) === BUTTON_PRESS_EVENT_COMMAND;
+  if (!isButtonPressEvent) {
+    return null;
+  }
+
+  return data.getUint16(7, /* littleEndian= */ true);
+}
 
 export const panelWidth = 360;
 export const panelHeight = 365;
@@ -552,6 +561,123 @@ const powerMic4Layout: Layout = {
   },
 };
 
+/**
+ * Collapses the DR-1200's scattered report bytes into one bit per button.
+ * Bits 0-7 match button numbers 1-8 on the physician layout.
+ * Volume Up and Volume Down each set a byte in the middle of the report and byte 63.
+ *
+ * Raw input reports from dr-series-hid-events.json, one per press in capture order.
+ * Each press is followed by an all-zero release report.
+ * 1 NEW:
+ * 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+ * 2 REC:
+ * 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+ * 3 INSERT/OVER:
+ * 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+ * 4 REW:
+ * 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+ * 5 PLAY/PAUSE:
+ * 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+ * 6 FF:
+ * 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+ * 7 VOLUME DOWN (-):
+ * 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02
+ * 8 VOLUME UP (+):
+ * 00 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01
+ */
+function getDr1200InputBitmask(data: DataView): number {
+  if (data.byteLength < 4) return 0;
+
+  const byte0 = data.getUint8(0);
+  const byte1 = data.getUint8(1);
+  const byte3 = data.getUint8(3);
+  const byte63 = data.byteLength > 63 ? data.getUint8(63) : 0;
+
+  return (
+    (byte1 & 0x10 || byte63 & 0x02 ? 1 << 0 : 0) | // 1 Volume Down
+    (byte1 & 0x20 || byte63 & 0x01 ? 1 << 1 : 0) | // 2 Volume Up
+    (byte1 & 0x04 ? 1 << 2 : 0) | // 3 New
+    (byte0 & 0x10 ? 1 << 3 : 0) | // 4 Record
+    (byte3 & 0x01 ? 1 << 4 : 0) | // 5 Insert/Overwrite
+    (byte0 & 0x04 ? 1 << 5 : 0) | // 6 Rewind
+    (byte0 & 0x02 ? 1 << 6 : 0) | // 7 Play/Pause
+    (byte0 & 0x08 ? 1 << 7 : 0) // 8 Forward
+  );
+}
+
+/** Olympus RecMic DR-1200 — masks are bits 0–7 from `getDr1200InputBitmask`. */
+const olympusRecmicDr1200Layout: Layout = {
+  artwork: {
+    src: olympusRecmicDr1200Artwork,
+    // Image is 362×689 with the mic in a narrow center column (~0.32–0.68).
+    width: 300,
+    height: 571,
+    left: 30,
+    top: -80,
+  },
+  buttons: {
+    kind: "withBadge",
+    buttons: [
+      {
+        number: 1,
+        label: "Volume Down",
+        mask: 1 << 0,
+        defaultFunction: "none",
+        badge: { x: 0.4, y: 0.199 },
+      },
+      {
+        number: 2,
+        label: "Volume Up",
+        mask: 1 << 1,
+        defaultFunction: "none",
+        badge: { x: 0.6, y: 0.199 },
+      },
+      {
+        number: 3,
+        label: "NEW",
+        mask: 1 << 2,
+        defaultFunction: "none",
+        badge: { x: 0.4, y: 0.288 },
+      },
+      {
+        number: 4,
+        label: "Record",
+        mask: 1 << 3,
+        defaultFunction: "pressHold",
+        badge: { x: 0.5, y: 0.257 },
+      },
+      {
+        number: 5,
+        label: "INSERT/OVER",
+        mask: 1 << 4,
+        defaultFunction: "none",
+        badge: { x: 0.6, y: 0.288 },
+      },
+      {
+        number: 6,
+        label: "REW",
+        mask: 1 << 5,
+        defaultFunction: "previousField",
+        badge: { x: 0.4, y: 0.346 },
+      },
+      {
+        number: 7,
+        label: "Play/Pause",
+        mask: 1 << 6,
+        defaultFunction: "none",
+        badge: { x: 0.5, y: 0.39 },
+      },
+      {
+        number: 8,
+        label: "FF",
+        mask: 1 << 7,
+        defaultFunction: "nextField",
+        badge: { x: 0.6, y: 0.346 },
+      },
+    ],
+  },
+};
+
 function philipsDevice(args: {
   deviceName: string;
   productId: number;
@@ -562,10 +688,7 @@ function philipsDevice(args: {
     vendorId: 0x0911,
     productId: args.productId,
     usagePage: 0xffa0,
-    bufferIndex: 8,
-    recordButton: 0x01,
-    nextFieldButton: 0x08,
-    previousFieldButton: 0x10,
+    getInputBitmask: getSpeechMikeFamilyInputBitmask,
     layout: args.layout,
   };
 }
@@ -602,21 +725,25 @@ export const supportedHidDevices: DeviceInfo[] = [
     vendorId: 0x0554,
     productId: 0x1001,
     usagePage: 0x0001,
-    bufferIndex: 1,
-    recordButton: 0x04,
-    nextFieldButton: 0x08,
-    previousFieldButton: 0x02,
+    getInputBitmask: (data) => data.getUint16(1, /* littleEndian= */ true),
     layout: powerMic3Layout,
   },
   {
     deviceName: "Nuance PowerMic 4",
     vendorId: 0x0554,
     productId: 0x0064,
+    // PowerMic 4 uses the same input bitmasks & usage page as SpeechMike 3
     usagePage: 0xffa0,
-    bufferIndex: 8,
-    recordButton: 0x01,
-    nextFieldButton: 0x08,
-    previousFieldButton: 0x10,
+    getInputBitmask: getSpeechMikeFamilyInputBitmask,
     layout: powerMic4Layout,
+  },
+  {
+    deviceName: "Olympus RecMic DR-1200",
+    vendorId: 0x07b4,
+    productId: 0x0255,
+    // TODO: confirm from the "(Usage Pages: ...)" line logged on connect
+    usagePage: 0xff00,
+    getInputBitmask: getDr1200InputBitmask,
+    layout: olympusRecmicDr1200Layout,
   },
 ];
