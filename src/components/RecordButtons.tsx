@@ -1,6 +1,6 @@
 import { createEffect, createMemo, For, Show } from "solid-js";
 import type { LoggedEvent } from "../domain/Hid.ts";
-import { eventToHex } from "../domain/Hid.ts";
+import { eventToHex, eventUsagePage } from "../domain/Hid.ts";
 import { CompletedStep } from "./CompletedStep.tsx";
 
 function parseEvents(events: LoggedEvent[]) {
@@ -52,6 +52,7 @@ export function RecordButtons(props: RecordButtonsProps) {
             props.onNewEvent({
               timeStamp: performance.timeOrigin + event.timeStamp,
               hex: eventToHex(event),
+              usagePage: eventUsagePage(event),
             });
           },
           { signal: abortController.signal },

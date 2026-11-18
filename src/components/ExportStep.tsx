@@ -3,6 +3,7 @@ import {
   buttonNumberPerEvent,
   buttonNumbersInLog,
   deviceIdHex,
+  devicesUsagePages,
   downloadJson,
   type LoggedEvent,
 } from "../domain/Hid.ts";
@@ -10,6 +11,7 @@ import {
 type ExportEvent = {
   time: string;
   hex: string;
+  usagePage: number;
 };
 
 type ExportData = {
@@ -18,6 +20,7 @@ type ExportData = {
   deviceName: string;
   vendorId: number;
   productId: number;
+  usagePages: number[];
   events: ExportEvent[];
 };
 
@@ -25,6 +28,7 @@ function toExportEvent(entry: LoggedEvent): ExportEvent {
   return {
     time: new Date(entry.timeStamp).toISOString(),
     hex: entry.hex,
+    usagePage: entry.usagePage,
   };
 }
 
@@ -33,6 +37,7 @@ function toExportData(args: {
   deviceName: string;
   vendorId: number;
   productId: number;
+  usagePages: number[];
   events: LoggedEvent[];
 }): ExportData {
   return {
@@ -41,6 +46,7 @@ function toExportData(args: {
     deviceName: args.deviceName,
     vendorId: args.vendorId,
     productId: args.productId,
+    usagePages: args.usagePages,
     events: args.events.map(toExportEvent),
   };
 }
@@ -63,6 +69,7 @@ export function ExportStep(props: ExportStepProps) {
       deviceName: deviceName(),
       vendorId: vendorId(),
       productId: productId(),
+      usagePages: devicesUsagePages(props.devices),
       events: props.events,
     });
 
@@ -82,7 +89,7 @@ export function ExportStep(props: ExportStepProps) {
       <div class="card-body gap-4">
         <h2 class="card-title">Step 3 — Export event log</h2>
         <p class="text-base leading-relaxed">
-          All captured HID reports are exported as a single events array (time + hex). Button
+          Export includes device usagePages plus each event's time, hex, and usagePage. Button
           numbers below are UI-only.
         </p>
 

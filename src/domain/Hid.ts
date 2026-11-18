@@ -2,7 +2,51 @@
 export type LoggedEvent = {
   timeStamp: number;
   hex: string;
+  usagePage: number;
 };
+
+/**
+ * Resolve usagePage for an input report via the WebHID collection tree:
+ * event.reportId → device.collections[].inputReports[].reportId → collection.usagePage
+ * (also walks collection.children).
+ */
+function usagePageForReportId(
+  collections: HIDCollectionInfo[],
+  reportId: number,
+): number | undefined {
+  for (const collection of collections) {
+    const reports = collection.inputReports ?? [];
+    if (reports.some((report) => report.reportId === reportId)) {
+      return collection.usagePage ?? 0;
+    }
+    const nested = usagePageForReportId(collection.children ?? [], reportId);
+    if (nested !== undefined) return nested;
+  }
+  return undefined;
+}
+
+/** usagePage for the collection that owns this input report. */
+export function eventUsagePage(event: HIDInputReportEvent): number {
+  const matched = usagePageForReportId(event.device.collections, event.reportId);
+  if (matched !== undefined) return matched;
+  return event.device.collections[0]?.usagePage ?? 0;
+}
+
+/** All distinct usage pages on the given devices (collections + children), sorted. */
+function collectUsagePages(collections: HIDCollectionInfo[], into: Set<number>) {
+  for (const collection of collections) {
+    if (collection.usagePage !== undefined) into.add(collection.usagePage);
+    collectUsagePages(collection.children ?? [], into);
+  }
+}
+
+export function devicesUsagePages(devices: HIDDevice[]): number[] {
+  const pages = new Set<number>();
+  for (const device of devices) {
+    collectUsagePages(device.collections, pages);
+  }
+  return [...pages].toSorted((a, b) => a - b);
+}
 
 export function bufferToHex(data: Uint8Array): string {
   const bytes: string[] = [];
