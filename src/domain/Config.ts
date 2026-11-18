@@ -1,4 +1,5 @@
 import olympusRecmicDr1200Artwork from "./images/olympus-recmic-dr-1200.png";
+import omRecmicRm4010nArtwork from "./images/om-recmic-rm-4010n.png";
 import philipsSpeechmikeArtwork from "./images/philips-speechmike.svg";
 import philipsSpeechoneArtwork from "./images/philips-speechone.png";
 import powermic3Artwork from "./images/powermic-3.png";
@@ -605,6 +606,150 @@ function getDr1200InputBitmask(data: DataView): number {
   );
 }
 
+/**
+ * OM RecMic II RM-4010N button bits from corticph/dictation-device-sdk.
+ * Motion reports (stand pickup) share a signature at byte offset 4 and must
+ * not be treated as button presses.
+ */
+function getRm4010nInputBitmask(data: DataView): number | null {
+  if (data.byteLength < 4) return null;
+
+  const motionSignature = [0x03, 0x00, 0x00, 0x06, 0xd0, 0x19] as const;
+  const motionOffset = 4;
+  if (data.byteLength >= motionOffset + motionSignature.length + 1) {
+    let isMotion = true;
+    for (let i = 0; i < motionSignature.length; i++) {
+      if (data.getUint8(motionOffset + i) !== motionSignature[i]) {
+        isMotion = false;
+        break;
+      }
+    }
+    if (isMotion) return null;
+  }
+
+  let bits = data.getUint32(0, /* littleEndian= */ true);
+  // SDK maps both 1<<20 and 1<<23 to Mouse Left — collapse for === mask checks.
+  const mouseLeftBits = (1 << 20) | (1 << 23);
+  if (bits & mouseLeftBits) {
+    bits = (bits & ~mouseLeftBits) | (1 << 20);
+  }
+  return bits;
+}
+
+/** OM RecMic II RM-4010N — masks match SDK `BUTTON_MAPPINGS` (uint32 LE @ 0). */
+const omRecmicRm4010nLayout: Layout = {
+  artwork: {
+    src: omRecmicRm4010nArtwork,
+    width: 190,
+    height: 853.3,
+    left: 85,
+    top: -110,
+  },
+  buttons: {
+    kind: "withBadge",
+    buttons: [
+      {
+        number: 1,
+        label: "NEW",
+        mask: 1 << 10,
+        defaultFunction: "none",
+        badge: { x: 0.28, y: 0.175 },
+      },
+      {
+        number: 2,
+        label: "INSTR",
+        mask: 1 << 6,
+        defaultFunction: "none",
+        badge: { x: 0.5, y: 0.165 },
+      },
+      {
+        number: 3,
+        label: "INSERT/OVER",
+        mask: 1 << 24,
+        defaultFunction: "none",
+        badge: { x: 0.72, y: 0.175 },
+      },
+      {
+        number: 4,
+        label: "Record",
+        mask: 1 << 4,
+        defaultFunction: "pressHold",
+        badge: { x: 0.5, y: 0.235 },
+      },
+      {
+        number: 5,
+        label: "Play",
+        mask: 1 << 1,
+        defaultFunction: "none",
+        badge: { x: 0.5, y: 0.285 },
+      },
+      {
+        number: 6,
+        label: "REW",
+        mask: 1 << 2,
+        defaultFunction: "previousField",
+        badge: { x: 0.28, y: 0.34 },
+      },
+      {
+        number: 7,
+        label: "FF",
+        mask: 1 << 3,
+        defaultFunction: "nextField",
+        badge: { x: 0.72, y: 0.34 },
+      },
+      {
+        number: 8,
+        label: "Left",
+        mask: 1 << 20,
+        defaultFunction: "none",
+        badge: { x: 0.38, y: 0.4 },
+      },
+      {
+        number: 9,
+        label: "Right",
+        mask: 1 << 21,
+        defaultFunction: "none",
+        badge: { x: 0.62, y: 0.4 },
+      },
+      {
+        number: 10,
+        label: "Center",
+        mask: 1 << 29,
+        defaultFunction: "none",
+        badge: { x: 0.5, y: 0.4 },
+      },
+      {
+        number: 11,
+        label: "F1",
+        mask: 1 << 14,
+        defaultFunction: "none",
+        badge: { x: 0.28, y: 0.42 },
+      },
+      {
+        number: 12,
+        label: "F2",
+        mask: 1 << 15,
+        defaultFunction: "none",
+        badge: { x: 0.28, y: 0.46 },
+      },
+      {
+        number: 13,
+        label: "F3",
+        mask: 1 << 19,
+        defaultFunction: "none",
+        badge: { x: 0.72, y: 0.42 },
+      },
+      {
+        number: 14,
+        label: "F4",
+        mask: 1 << 22,
+        defaultFunction: "none",
+        badge: { x: 0.72, y: 0.46 },
+      },
+    ],
+  },
+};
+
 /** Olympus RecMic DR-1200 — masks are bits 0–7 from `getDr1200InputBitmask`. */
 const olympusRecmicDr1200Layout: Layout = {
   artwork: {
@@ -745,5 +890,12 @@ export const supportedHidDevices: DeviceInfo[] = [
     usagePage: 0xff00,
     getInputBitmask: getDr1200InputBitmask,
     layout: olympusRecmicDr1200Layout,
+  },
+  {
+    deviceName: "OM RecMic II RM-4010N",
+    vendorId: 0x33a2,
+    productId: 0x0297,
+    getInputBitmask: getRm4010nInputBitmask,
+    layout: omRecmicRm4010nLayout,
   },
 ];
