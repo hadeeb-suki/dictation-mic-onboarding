@@ -43,7 +43,6 @@ function matchConfig(device: HIDDevice): DeviceInfo | undefined {
     if (config.vendorId !== device.vendorId || config.productId !== device.productId) {
       return false;
     }
-    if (config.usagePage === undefined) return true;
     return device.collections.some((collection) => collection.usagePage === config.usagePage);
   });
 }

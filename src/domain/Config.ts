@@ -45,8 +45,7 @@ export type DeviceInfo = {
   deviceName: string;
   vendorId: number;
   productId: number;
-  /** HID usage page to match. Omit to match vendorId/productId only. */
-  usagePage?: number;
+  usagePage: number;
   /**
    * Decode pressed-button bits from a HID input report.
    * Return `null` to ignore the report (e.g. non-button SpeechMike commands).
@@ -563,55 +562,13 @@ const powerMic4Layout: Layout = {
 };
 
 /**
- * Collapses the DR-1200's scattered report bytes into one bit per button.
- * Bits 0-7 match button numbers 1-8 on the physician layout.
- * Volume Up and Volume Down each set a byte in the middle of the report and byte 63.
- *
- * Raw input reports from dr-series-hid-events.json, one per press in capture order.
- * Each press is followed by an all-zero release report.
- * 1 NEW:
- * 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
- * 2 REC:
- * 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
- * 3 INSERT/OVER:
- * 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
- * 4 REW:
- * 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
- * 5 PLAY/PAUSE:
- * 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
- * 6 FF:
- * 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
- * 7 VOLUME DOWN (-):
- * 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02
- * 8 VOLUME UP (+):
- * 00 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01
+ * Olympus / OM RecMic family button bits (uint32 LE @ byte 0).
+ * Shared by DR-1200, RM-4010P, and RM-4010N — same report encoding for the
+ * common buttons (NEW, INSTR, INSERT, Record, Play, REW, FF, F1–F4).
+ * Motion reports (4010N stand pickup) share a signature at byte offset 4 and
+ * must not be treated as button presses.
  */
-function getDr1200InputBitmask(data: DataView): number {
-  if (data.byteLength < 4) return 0;
-
-  const byte0 = data.getUint8(0);
-  const byte1 = data.getUint8(1);
-  const byte3 = data.getUint8(3);
-  const byte63 = data.byteLength > 63 ? data.getUint8(63) : 0;
-
-  return (
-    (byte1 & 0x10 || byte63 & 0x02 ? 1 << 0 : 0) | // 1 Volume Down
-    (byte1 & 0x20 || byte63 & 0x01 ? 1 << 1 : 0) | // 2 Volume Up
-    (byte1 & 0x04 ? 1 << 2 : 0) | // 3 New
-    (byte0 & 0x10 ? 1 << 3 : 0) | // 4 Record
-    (byte3 & 0x01 ? 1 << 4 : 0) | // 5 Insert/Overwrite
-    (byte0 & 0x04 ? 1 << 5 : 0) | // 6 Rewind
-    (byte0 & 0x02 ? 1 << 6 : 0) | // 7 Play/Pause
-    (byte0 & 0x08 ? 1 << 7 : 0) // 8 Forward
-  );
-}
-
-/**
- * OM RecMic II RM-4010N button bits from corticph/dictation-device-sdk.
- * Motion reports (stand pickup) share a signature at byte offset 4 and must
- * not be treated as button presses.
- */
-function getRm4010nInputBitmask(data: DataView): number | null {
+function getOlympusRecmicInputBitmask(data: DataView): number | null {
   if (data.byteLength < 4) return null;
 
   const motionSignature = [0x03, 0x00, 0x00, 0x06, 0xd0, 0x19] as const;
@@ -627,130 +584,113 @@ function getRm4010nInputBitmask(data: DataView): number | null {
     if (isMotion) return null;
   }
 
-  let bits = data.getUint32(0, /* littleEndian= */ true);
-  // SDK maps both 1<<20 and 1<<23 to Mouse Left — collapse for === mask checks.
-  const mouseLeftBits = (1 << 20) | (1 << 23);
-  if (bits & mouseLeftBits) {
-    bits = (bits & ~mouseLeftBits) | (1 << 20);
-  }
-  return bits;
+  return data.getUint32(0, /* littleEndian= */ true);
 }
 
-/** OM RecMic II RM-4010N — masks match SDK `BUTTON_MAPPINGS` (uint32 LE @ 0). */
-const omRecmicRm4010nLayout: Layout = {
-  artwork: {
-    src: omRecmicRm4010nArtwork,
-    width: 190,
-    height: 853.3,
-    left: 85,
-    top: -110,
-  },
-  buttons: {
-    kind: "withBadge",
-    buttons: [
-      {
-        number: 1,
-        label: "NEW",
-        mask: 1 << 10,
-        defaultFunction: "none",
-        badge: { x: 0.28, y: 0.175 },
-      },
-      {
-        number: 2,
-        label: "INSTR",
-        mask: 1 << 6,
-        defaultFunction: "none",
-        badge: { x: 0.5, y: 0.165 },
-      },
-      {
-        number: 3,
-        label: "INSERT/OVER",
-        mask: 1 << 24,
-        defaultFunction: "none",
-        badge: { x: 0.72, y: 0.175 },
-      },
-      {
-        number: 4,
-        label: "Record",
-        mask: 1 << 4,
-        defaultFunction: "pressHold",
-        badge: { x: 0.5, y: 0.235 },
-      },
-      {
-        number: 5,
-        label: "Play",
-        mask: 1 << 1,
-        defaultFunction: "none",
-        badge: { x: 0.5, y: 0.285 },
-      },
-      {
-        number: 6,
-        label: "REW",
-        mask: 1 << 2,
-        defaultFunction: "previousField",
-        badge: { x: 0.28, y: 0.34 },
-      },
-      {
-        number: 7,
-        label: "FF",
-        mask: 1 << 3,
-        defaultFunction: "nextField",
-        badge: { x: 0.72, y: 0.34 },
-      },
-      {
-        number: 8,
-        label: "Left",
-        mask: 1 << 20,
-        defaultFunction: "none",
-        badge: { x: 0.38, y: 0.4 },
-      },
-      {
-        number: 9,
-        label: "Right",
-        mask: 1 << 21,
-        defaultFunction: "none",
-        badge: { x: 0.62, y: 0.4 },
-      },
-      {
-        number: 10,
-        label: "Center",
-        mask: 1 << 29,
-        defaultFunction: "none",
-        badge: { x: 0.5, y: 0.4 },
-      },
-      {
-        number: 11,
-        label: "F1",
-        mask: 1 << 14,
-        defaultFunction: "none",
-        badge: { x: 0.28, y: 0.42 },
-      },
-      {
-        number: 12,
-        label: "F2",
-        mask: 1 << 15,
-        defaultFunction: "none",
-        badge: { x: 0.28, y: 0.46 },
-      },
-      {
-        number: 13,
-        label: "F3",
-        mask: 1 << 19,
-        defaultFunction: "none",
-        badge: { x: 0.72, y: 0.42 },
-      },
-      {
-        number: 14,
-        label: "F4",
-        mask: 1 << 22,
-        defaultFunction: "none",
-        badge: { x: 0.72, y: 0.46 },
-      },
-    ],
-  },
+/** Shared RecMic II RM-4010N / RM-4010P faceplate artwork. */
+const omRecmicRm4010Artwork: Artwork = {
+  src: omRecmicRm4010nArtwork,
+  width: 190,
+  height: 853.3,
+  left: 85,
+  top: -110,
 };
 
-/** Olympus RecMic DR-1200 — masks are bits 0–7 from `getDr1200InputBitmask`. */
+/**
+ * Shared RM-4010N / RM-4010P buttons (4010N SDK masks).
+ * Volume −/+, Left/Right/Center omitted.
+ */
+const omRecmicRm4010Buttons: Button[] = [
+  {
+    number: 1,
+    label: "NEW",
+    mask: 1 << 10,
+    defaultFunction: "none",
+    badge: { x: 0.28, y: 0.185 },
+  },
+  {
+    number: 2,
+    label: "INSTR",
+    mask: 1 << 6,
+    defaultFunction: "none",
+    badge: { x: 0.5, y: 0.175 },
+  },
+  {
+    number: 3,
+    label: "INSERT/OVER",
+    mask: 1 << 24,
+    defaultFunction: "none",
+    badge: { x: 0.72, y: 0.185 },
+  },
+  {
+    number: 4,
+    label: "Record",
+    mask: 1 << 4,
+    defaultFunction: "pressHold",
+    badge: { x: 0.5, y: 0.235 },
+  },
+  {
+    number: 5,
+    label: "Play",
+    mask: 1 << 1,
+    defaultFunction: "none",
+    badge: { x: 0.5, y: 0.285 },
+  },
+  {
+    number: 6,
+    label: "REW",
+    mask: 1 << 2,
+    defaultFunction: "previousField",
+    badge: { x: 0.28, y: 0.29 },
+  },
+  {
+    number: 7,
+    label: "FF",
+    mask: 1 << 3,
+    defaultFunction: "nextField",
+    badge: { x: 0.72, y: 0.29 },
+  },
+  {
+    number: 8,
+    label: "F1",
+    mask: 1 << 14,
+    defaultFunction: "none",
+    badge: { x: 0.28, y: 0.393 },
+  },
+  {
+    number: 9,
+    label: "F2",
+    mask: 1 << 15,
+    defaultFunction: "none",
+    badge: { x: 0.28, y: 0.46 },
+  },
+  {
+    number: 10,
+    label: "F3",
+    mask: 1 << 19,
+    defaultFunction: "none",
+    badge: { x: 0.72, y: 0.393 },
+  },
+  {
+    number: 11,
+    label: "F4",
+    mask: 1 << 22,
+    defaultFunction: "none",
+    badge: { x: 0.72, y: 0.46 },
+  },
+];
+
+const omRecmicRm4010nLayout: Layout = {
+  artwork: omRecmicRm4010Artwork,
+  buttons: { kind: "withBadge", buttons: omRecmicRm4010Buttons },
+};
+
+const olympusRecmicRm4010pLayout: Layout = {
+  artwork: omRecmicRm4010Artwork,
+  buttons: { kind: "withBadge", buttons: omRecmicRm4010Buttons },
+};
+
+/** Olympus RecMic DR-1200 — same uint32 LE masks as 4010N; no INSTR / volume. */
 const olympusRecmicDr1200Layout: Layout = {
   artwork: {
     src: olympusRecmicDr1200Artwork,
@@ -765,59 +705,73 @@ const olympusRecmicDr1200Layout: Layout = {
     buttons: [
       {
         number: 1,
-        label: "Volume Down",
-        mask: 1 << 0,
+        label: "NEW",
+        mask: 1 << 10,
         defaultFunction: "none",
-        badge: { x: 0.4, y: 0.199 },
+        badge: { x: 0.4, y: 0.22 },
       },
       {
         number: 2,
-        label: "Volume Up",
-        mask: 1 << 1,
-        defaultFunction: "none",
-        badge: { x: 0.6, y: 0.199 },
+        label: "Record",
+        mask: 1 << 4,
+        defaultFunction: "pressHold",
+        badge: { x: 0.5, y: 0.22 },
       },
       {
         number: 3,
-        label: "NEW",
-        mask: 1 << 2,
+        label: "INSERT/OVER",
+        mask: 1 << 24,
         defaultFunction: "none",
-        badge: { x: 0.4, y: 0.288 },
+        badge: { x: 0.6, y: 0.22 },
       },
       {
         number: 4,
-        label: "Record",
-        mask: 1 << 3,
-        defaultFunction: "pressHold",
-        badge: { x: 0.5, y: 0.257 },
+        label: "REW",
+        mask: 1 << 2,
+        defaultFunction: "previousField",
+        badge: { x: 0.4, y: 0.32 },
       },
       {
         number: 5,
-        label: "INSERT/OVER",
-        mask: 1 << 4,
+        label: "Play",
+        mask: 1 << 1,
         defaultFunction: "none",
-        badge: { x: 0.6, y: 0.288 },
+        badge: { x: 0.5, y: 0.32 },
       },
       {
         number: 6,
-        label: "REW",
-        mask: 1 << 5,
-        defaultFunction: "previousField",
-        badge: { x: 0.4, y: 0.346 },
+        label: "FF",
+        mask: 1 << 3,
+        defaultFunction: "nextField",
+        badge: { x: 0.6, y: 0.32 },
       },
       {
         number: 7,
-        label: "Play/Pause",
-        mask: 1 << 6,
+        label: "F1",
+        mask: 1 << 14,
         defaultFunction: "none",
-        badge: { x: 0.5, y: 0.39 },
+        badge: { x: 0.35, y: 0.5 },
       },
       {
         number: 8,
-        label: "FF",
-        mask: 1 << 7,
-        defaultFunction: "nextField",
-        badge: { x: 0.6, y: 0.346 },
+        label: "F2",
+        mask: 1 << 15,
+        defaultFunction: "none",
+        badge: { x: 0.45, y: 0.5 },
+      },
+      {
+        number: 9,
+        label: "F3",
+        mask: 1 << 19,
+        defaultFunction: "none",
+        badge: { x: 0.55, y: 0.5 },
+      },
+      {
+        number: 10,
+        label: "F4",
+        mask: 1 << 22,
+        defaultFunction: "none",
+        badge: { x: 0.65, y: 0.5 },
       },
     ],
   },
@@ -886,16 +840,24 @@ export const supportedHidDevices: DeviceInfo[] = [
     deviceName: "Olympus RecMic DR-1200",
     vendorId: 0x07b4,
     productId: 0x0255,
-    // TODO: confirm from the "(Usage Pages: ...)" line logged on connect
-    usagePage: 0xff00,
-    getInputBitmask: getDr1200InputBitmask,
+    usagePage: 0x000c,
+    getInputBitmask: getOlympusRecmicInputBitmask,
     layout: olympusRecmicDr1200Layout,
+  },
+  {
+    deviceName: "Olympus RecMic II RM-4010P",
+    vendorId: 0x07b4,
+    productId: 0x0297,
+    usagePage: 0x000c,
+    getInputBitmask: getOlympusRecmicInputBitmask,
+    layout: olympusRecmicRm4010pLayout,
   },
   {
     deviceName: "OM RecMic II RM-4010N",
     vendorId: 0x33a2,
     productId: 0x0297,
-    getInputBitmask: getRm4010nInputBitmask,
+    usagePage: 0x000c,
+    getInputBitmask: getOlympusRecmicInputBitmask,
     layout: omRecmicRm4010nLayout,
   },
 ];
