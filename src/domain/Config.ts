@@ -565,23 +565,14 @@ const powerMic4Layout: Layout = {
  * Olympus / OM RecMic family button bits (uint32 LE @ byte 0).
  * Shared by DR-1200, RM-4010P, and RM-4010N — same report encoding for the
  * common buttons (NEW, INSTR, INSERT, Record, Play, REW, FF, F1–F4).
- * Motion reports (4010N stand pickup) share a signature at byte offset 4 and
- * must not be treated as button presses.
+ * Motion / non-button reports (e.g. 4010N stand pickup) put non-zero data
+ * after the button word; ignore any report that isn't button-bits-only.
  */
 function getOlympusRecmicInputBitmask(data: DataView): number | null {
   if (data.byteLength < 4) return null;
 
-  const motionSignature = [0x03, 0x00, 0x00, 0x06, 0xd0, 0x19] as const;
-  const motionOffset = 4;
-  if (data.byteLength >= motionOffset + motionSignature.length + 1) {
-    let isMotion = true;
-    for (let i = 0; i < motionSignature.length; i++) {
-      if (data.getUint8(motionOffset + i) !== motionSignature[i]) {
-        isMotion = false;
-        break;
-      }
-    }
-    if (isMotion) return null;
+  for (let i = 4; i < data.byteLength; i++) {
+    if (data.getUint8(i) !== 0) return null;
   }
 
   return data.getUint32(0, /* littleEndian= */ true);
